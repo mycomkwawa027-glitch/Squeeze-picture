@@ -1,0 +1,554 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#080b09">
+<title>SQUEEZE PICTURE | Admin</title>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+<style>
+*{box-sizing:border-box}
+body{
+ margin:0;
+ background:#080b09;
+ color:#fff;
+ font-family:Arial,sans-serif;
+}
+header{
+ background:#101713;
+ padding:18px;
+ border-bottom:1px solid #263329;
+ display:flex;
+ justify-content:space-between;
+ align-items:center;
+ gap:10px;
+ flex-wrap:wrap;
+}
+.logo{
+ color:#d5b45b;
+ font-size:21px;
+ font-weight:bold;
+ letter-spacing:1px;
+}
+.container{
+ width:94%;
+ max-width:1000px;
+ margin:25px auto;
+}
+.panel{
+ background:#111a14;
+ border:1px solid #263329;
+ border-radius:12px;
+ padding:20px;
+ margin-bottom:20px;
+}
+h2,h3{color:#d5b45b}
+input,textarea,select{
+ width:100%;
+ padding:13px;
+ margin:8px 0 14px;
+ border-radius:7px;
+ border:1px solid #344238;
+ background:#080b09;
+ color:#fff;
+ font-size:15px;
+}
+textarea{min-height:90px;resize:vertical}
+button{
+ border:0;
+ padding:12px 17px;
+ border-radius:7px;
+ font-weight:bold;
+ cursor:pointer;
+ margin:4px;
+}
+.primary{background:#d5b45b;color:#080b09}
+.green{background:#20c878;color:#07130c}
+.red{background:#c94343;color:white}
+.gray{background:#344238;color:white}
+.movie,.payment{
+ background:#121b15;
+ border:1px solid #263329;
+ padding:15px;
+ border-radius:9px;
+ margin:12px 0;
+ overflow-wrap:anywhere;
+}
+.movie p,.payment p{color:#c7d0c8}
+.small{font-size:13px;color:#aab5ac}
+.hidden{display:none}
+.status{color:#20c878;font-weight:bold}
+#message{
+ padding:12px;
+ margin:12px 0;
+ border-radius:7px;
+ display:none;
+ overflow-wrap:anywhere;
+}
+#message.error{background:#4b2020;color:#fff}
+#message.success{background:#153b27;color:#fff}
+hr{border:0;border-top:1px solid #344238;margin:22px 0}
+</style>
+</head>
+
+<body>
+
+<header>
+ <div class="logo">SQUEEZE PICTURE</div>
+ <button class="red hidden" id="logoutBtn" onclick="logout()">Logout</button>
+</header>
+
+<div class="container">
+
+<div id="message"></div>
+
+<!-- ADMIN LOGIN -->
+<section class="panel" id="loginPanel">
+ <h2>Admin Login</h2>
+ <p class="small">Sign in using your authorized administrator account.</p>
+
+ <label>Email address</label>
+ <input type="email" id="email" placeholder="Admin email">
+
+ <label>Password</label>
+ <input type="password" id="password" placeholder="Password">
+
+ <button class="primary" onclick="login()">Login</button>
+</section>
+
+<!-- ADMIN DASHBOARD -->
+<div id="dashboard" class="hidden">
+
+ <div class="panel">
+  <h2>Admin Dashboard</h2>
+  <p id="adminEmail" class="small"></p>
+  <p class="status">Administrator access verified</p>
+ </div>
+
+ <!-- ADD MOVIE -->
+ <section class="panel">
+  <h2>Upload New Movie</h2>
+
+  <label>Movie title</label>
+  <input id="movieTitle" type="text" placeholder="Enter movie title">
+
+  <label>Description</label>
+  <textarea id="movieDescription" placeholder="Movie description"></textarea>
+
+  <label>Genre</label>
+  <input id="movieGenre" type="text" placeholder="Action, Drama, Comedy...">
+
+  <label>Price (TZS)</label>
+  <input id="moviePrice" type="number" min="0" placeholder="Enter price">
+
+  <label>Movie poster (optional)</label>
+  <input id="moviePoster" type="file" accept="image/*">
+
+  <label>Movie video</label>
+  <input id="movieVideo" type="file" accept="video/*">
+
+  <button class="primary" id="uploadBtn" onclick="uploadMovie()">
+   Upload Movie
+  </button>
+  <p class="small">Upload time depends on your internet connection and video size.</p>
+ </section>
+
+ <!-- MOVIES -->
+ <section class="panel">
+  <h2>Manage Movies</h2>
+  <button class="gray" onclick="loadMovies()">Refresh Movies</button>
+  <div id="moviesList"></div>
+ </section>
+
+ <!-- PAYMENTS -->
+ <section class="panel">
+  <h2>Customer Payment Requests</h2>
+  <button class="gray" onclick="loadPayments()">Refresh Payments</button>
+  <div id="paymentsList"></div>
+ </section>
+
+</div>
+</div>
+
+<script>
+const SUPABASE_URL = "https://xckifpsbsvcsynukltvk.supabase.co";
+const SUPABASE_KEY = "sb_publishable_YmybBmYJXGnqQQgvNcsXqw_pABkm-ze";
+
+const supabaseClient = window.supabase.createClient(
+ SUPABASE_URL,
+ SUPABASE_KEY
+);
+
+let currentUser = null;
+let isAdmin = false;
+
+function showMessage(message,type="success"){
+ const box=document.getElementById("message");
+ box.textContent=message;
+ box.className=type;
+ box.style.display="block";
+ window.scrollTo({top:0,behavior:"smooth"});
+}
+
+function hideMessage(){
+ document.getElementById("message").style.display="none";
+}
+
+function safe(value){
+ return String(value ?? "").replace(/[&<>"']/g,function(c){
+  return {
+   "&":"&amp;",
+   "<":"&lt;",
+   ">":"&gt;",
+   '"':"&quot;",
+   "'":"&#039;"
+  }[c];
+ });
+}
+
+async function verifyAdmin(user){
+ const {data,error}=await supabaseClient
+  .from("profiles")
+  .select("role")
+  .eq("id",user.id)
+  .maybeSingle();
+
+ if(error) throw error;
+
+ if(!data || data.role!=="admin"){
+  throw new Error("This account is not authorized as an administrator.");
+ }
+
+ return true;
+}
+
+async function login(){
+ hideMessage();
+
+ const email=document.getElementById("email").value.trim();
+ const password=document.getElementById("password").value;
+
+ if(!email || !password){
+  showMessage("Enter your email and password.","error");
+  return;
+ }
+
+ try{
+  const {data,error}=await supabaseClient.auth.signInWithPassword({
+   email,password
+  });
+
+  if(error) throw error;
+
+  currentUser=data.user;
+  await openDashboard();
+
+ }catch(error){
+  await supabaseClient.auth.signOut();
+  currentUser=null;
+  showMessage(error.message,"error");
+ }
+}
+
+async function openDashboard(){
+ if(!currentUser){
+  throw new Error("Please login first.");
+ }
+
+ await verifyAdmin(currentUser);
+ isAdmin=true;
+
+ document.getElementById("loginPanel").classList.add("hidden");
+ document.getElementById("dashboard").classList.remove("hidden");
+ document.getElementById("logoutBtn").classList.remove("hidden");
+ document.getElementById("adminEmail").textContent=currentUser.email;
+
+ await loadMovies();
+ await loadPayments();
+
+ showMessage("Welcome to SQUEEZE PICTURE Admin Dashboard.");
+}
+
+async function logout(){
+ await supabaseClient.auth.signOut();
+ currentUser=null;
+ isAdmin=false;
+
+ document.getElementById("dashboard").classList.add("hidden");
+ document.getElementById("loginPanel").classList.remove("hidden");
+ document.getElementById("logoutBtn").classList.add("hidden");
+
+ document.getElementById("password").value="";
+ showMessage("You have logged out.");
+}
+
+async function requireAdmin(){
+ if(!currentUser || !isAdmin){
+  throw new Error("Admin access required. Please login again.");
+ }
+ await verifyAdmin(currentUser);
+}
+
+async function uploadMovie(){
+ hideMessage();
+
+ const title=document.getElementById("movieTitle").value.trim();
+ const description=document.getElementById("movieDescription").value.trim();
+ const genre=document.getElementById("movieGenre").value.trim();
+ const price=Number(document.getElementById("moviePrice").value);
+ const posterFile=document.getElementById("moviePoster").files[0];
+ const videoFile=document.getElementById("movieVideo").files[0];
+
+ if(!title || !videoFile || !Number.isFinite(price) || price<0){
+  showMessage("Enter movie title, a valid price and choose a video.","error");
+  return;
+ }
+
+ const btn=document.getElementById("uploadBtn");
+ btn.disabled=true;
+ btn.textContent="Uploading...";
+
+ try{
+  await requireAdmin();
+
+  const safeName=videoFile.name.replace(/[^a-zA-Z0-9._-]/g,"_");
+  const videoPath=currentUser.id+"/"+Date.now()+"_"+safeName;
+
+  const {error:videoError}=await supabaseClient.storage
+   .from("movies")
+   .upload(videoPath,videoFile,{upsert:false});
+
+  if(videoError) throw videoError;
+
+  let posterPath=null;
+
+  if(posterFile){
+   const safePoster=posterFile.name.replace(/[^a-zA-Z0-9._-]/g,"_");
+   posterPath=currentUser.id+"/"+Date.now()+"_"+safePoster;
+
+   const {error:posterError}=await supabaseClient.storage
+    .from("movies")
+    .upload(posterPath,posterFile,{upsert:false});
+
+   if(posterError){
+    await supabaseClient.storage.from("movies").remove([videoPath]);
+    throw posterError;
+   }
+  }
+
+  const {error:insertError}=await supabaseClient
+   .from("movies")
+   .insert([{
+    title:title,
+    description:description,
+    genre:genre,
+    price_tsh:price,
+    poster_path:posterPath,
+    video_path:videoPath,
+    published:true
+   }]);
+
+  if(insertError){
+   const paths=[videoPath];
+   if(posterPath) paths.push(posterPath);
+   await supabaseClient.storage.from("movies").remove(paths);
+   throw insertError;
+  }
+
+  document.getElementById("movieTitle").value="";
+  document.getElementById("movieDescription").value="";
+  document.getElementById("movieGenre").value="";
+  document.getElementById("moviePrice").value="";
+  document.getElementById("moviePoster").value="";
+  document.getElementById("movieVideo").value="";
+
+  showMessage("Movie uploaded successfully.");
+  await loadMovies();
+
+ }catch(error){
+  showMessage(error.message,"error");
+ }finally{
+  btn.disabled=false;
+  btn.textContent="Upload Movie";
+ }
+}
+
+async function loadMovies(){
+ try{
+  await requireAdmin();
+
+  const {data,error}=await supabaseClient
+   .from("movies")
+   .select("*")
+   .order("created_at",{ascending:false});
+
+  if(error) throw error;
+
+  const list=document.getElementById("moviesList");
+
+  if(!data || data.length===0){
+   list.innerHTML="<p class='small'>No movies found.</p>";
+   return;
+  }
+
+  list.innerHTML=data.map(movie=>`
+   <div class="movie">
+    <h3>${safe(movie.title)}</h3>
+    <p>${safe(movie.description || "")}</p>
+    <p>Genre: ${safe(movie.genre || "Not specified")}</p>
+    <p>Price: TZS ${Number(movie.price_tsh || 0).toLocaleString()}</p>
+    <p>Status: ${movie.published ? "Published" : "Not published"}</p>
+    <button class="red" onclick="deleteMovie('${safe(movie.id)}')">
+     Delete Movie
+    </button>
+   </div>
+  `).join("");
+
+ }catch(error){
+  showMessage(error.message,"error");
+ }
+}
+
+async function deleteMovie(movieId){
+ if(!confirm("Are you sure you want to delete this movie?")) return;
+
+ try{
+  await requireAdmin();
+
+  const {data:movie,error:findError}=await supabaseClient
+   .from("movies")
+   .select("id,video_path,poster_path")
+   .eq("id",movieId)
+   .single();
+
+  if(findError) throw findError;
+
+  const {error:deleteError}=await supabaseClient
+   .from("movies")
+   .delete()
+   .eq("id",movieId);
+
+  if(deleteError) throw deleteError;
+
+  const paths=[movie.video_path,movie.poster_path].filter(Boolean);
+
+  if(paths.length){
+   const {error:storageError}=await supabaseClient.storage
+    .from("movies")
+    .remove(paths);
+
+   if(storageError){
+    showMessage("Movie record deleted, but storage cleanup failed: "+storageError.message,"error");
+    await loadMovies();
+    return;
+   }
+  }
+
+  showMessage("Movie deleted successfully.");
+  await loadMovies();
+
+ }catch(error){
+  showMessage(error.message,"error");
+ }
+}
+
+async function loadPayments(){
+ try{
+  await requireAdmin();
+
+  const {data,error}=await supabaseClient
+   .from("payments")
+   .select("*")
+   .order("created_at",{ascending:false});
+
+  if(error) throw error;
+
+  const list=document.getElementById("paymentsList");
+
+  if(!data || data.length===0){
+   list.innerHTML="<p class='small'>No payment requests found.</p>";
+   return;
+  }
+
+  list.innerHTML=data.map(payment=>`
+   <div class="payment">
+    <h3>Payment Request</h3>
+    <p>Payment ID: ${safe(payment.id)}</p>
+    <p>Customer ID: ${safe(payment.user_id)}</p>
+    <p>Movie ID: ${safe(payment.movie_id)}</p>
+    <p>Amount: TZS ${Number(payment.amount_tsh || 0).toLocaleString()}</p>
+    <p>Method: ${safe(payment.payment_method || "")}</p>
+    <p>Transaction reference: ${safe(payment.transaction_reference || "")}</p>
+    <p>Status: <strong>${safe(payment.status)}</strong></p>
+    <p>Date: ${safe(payment.created_at || "")}</p>
+
+    ${payment.status==="pending" ? `
+     <button class="green" onclick="updatePayment('${safe(payment.id)}','confirmed')">
+      Confirm Payment
+     </button>
+     <button class="red" onclick="updatePayment('${safe(payment.id)}','rejected')">
+      Reject Payment
+     </button>
+    ` : ""}
+   </div>
+  `).join("");
+
+ }catch(error){
+  showMessage(error.message,"error");
+ }
+}
+
+async function updatePayment(paymentId,newStatus){
+ const action=newStatus==="confirmed" ? "confirm" : "reject";
+
+ if(!confirm("Are you sure you want to "+action+" this payment?")) return;
+
+ try{
+  await requireAdmin();
+
+  if(newStatus==="confirmed"){
+   showMessage("Before confirming, verify that the money has arrived in the bank account.","error");
+   if(!confirm("Have you personally verified that this payment has arrived?")) return;
+  }
+
+  const {error}=await supabaseClient
+   .from("payments")
+   .update({status:newStatus})
+   .eq("id",paymentId);
+
+  if(error) throw error;
+
+  showMessage("Payment status updated.");
+  await loadPayments();
+
+ }catch(error){
+  showMessage(error.message,"error");
+ }
+}
+
+async function initialize(){
+ try{
+  const {data,error}=await supabaseClient.auth.getSession();
+  if(error) throw error;
+
+  if(data.session){
+   currentUser=data.session.user;
+   await openDashboard();
+  }
+ }catch(error){
+  await supabaseClient.auth.signOut();
+  currentUser=null;
+  isAdmin=false;
+  document.getElementById("loginPanel").classList.remove("hidden");
+  document.getElementById("dashboard").classList.add("hidden");
+  showMessage(error.message,"error");
+ }
+}
+
+initialize();
+</script>
+
+</body>
+</html>
